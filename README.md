@@ -1,8 +1,44 @@
-# 🚆 RailExpress - Full-Stack Train Booking System
+# RailExpress
 
-A modern, production-ready **Train Booking System** web application built with **Java 22 Spring Boot** and **React 19**, styled cleanly with **Tailwind CSS**. It features backend-driven automatic seat and berth allocation, double-booking transaction protection, role-based JWT security, and an intuitive travel dashboard.
+Passengers can search trains by route and date, compare fares and availability, and book a ticket with an automatically assigned berth. Administrators manage schedules, fares, and class capacities.
 
----
+## System architecture
+
+```mermaid
+flowchart LR
+    P[Passenger] --> UI[React + Vite]
+    A[Administrator] --> UI
+    UI -->|REST| API[Spring Boot API]
+    API --> Auth[Spring Security + JWT]
+    API --> Services[Application services]
+    Services --> JPA[Spring Data JPA]
+    JPA --> DB[(MySQL)]
+```
+
+## How a booking works
+
+```mermaid
+sequenceDiagram
+    participant UI as React client
+    participant API as Booking service
+    participant DB as MySQL
+    UI->>API: POST /api/bookings with JWT
+    API->>DB: Look up passenger, train and class
+    DB-->>API: Passenger, train, capacity and fare
+    API->>DB: Find confirmed seats for train, class and date
+    DB-->>API: Occupied seat numbers
+    alt No seats left
+        API-->>UI: Seat unavailable
+    else Seats available
+        API->>API: Pick a free seat at random
+        API->>API: Calculate coach and berth, generate PNR
+        API->>DB: Save confirmed booking
+        DB-->>API: Saved booking
+        API-->>UI: Ticket details and PNR
+    end
+```
+
+Only confirmed bookings count toward occupancy. Cancelling a ticket frees its seat for the same train, class, and date.
 
 ## 🌟 Key Features
 
@@ -22,7 +58,7 @@ A modern, production-ready **Train Booking System** web application built with *
 - **System Statistics**: Real-time counter metrics for Total Trains, Registered Users, and Active Bookings.
 
 ### 🔒 Concurrency & Security
-- **Double-Booking Prevention**: Database `@Transactional` pessimistic write locking prevents concurrent users from being assigned the same seat for the same journey date.
+- **Concurrency**: Booking creation uses a synchronized, transactional service method. Synchronization is local to one application instance.
 - **Password Protection**: BCrypt salted password hashing with Spring Security filter chain.
 
 ---
@@ -32,13 +68,45 @@ A modern, production-ready **Train Booking System** web application built with *
 | Layer | Technology |
 | :--- | :--- |
 | **Frontend** | React 19, Vite, React Router v7, Axios, Tailwind CSS v4, Bootstrap Icons |
-| **Backend** | Java 22 / 17, Spring Boot 3.3.3, Spring Security, Spring Web, Spring Data JPA |
-| **Database** | MySQL 8.0 (with automatic H2 in-memory fallback) |
+| **Backend** | Java 17, Spring Boot 3.3.3, Spring Security, Spring Web, Spring Data JPA |
+| **Database** | MySQL 8.0 |
 | **Authentication** | JSON Web Tokens (JJWT 0.11.5) & BCrypt Password Encoder |
 
 ---
 
 ## 🗄️ Database Schema
+
+```mermaid
+erDiagram
+    USERS ||--o{ BOOKINGS : makes
+    TRAINS ||--o{ BOOKINGS : receives
+    TRAINS ||--o{ TRAIN_CLASSES : offers
+    USERS {
+        bigint id PK
+        string email UK
+    }
+    TRAINS {
+        bigint id PK
+        string train_number UK
+    }
+    TRAIN_CLASSES {
+        bigint id PK
+        bigint train_id FK
+        string class_code
+        int total_seats
+    }
+    BOOKINGS {
+        bigint id PK
+        string pnr UK
+        bigint user_id FK
+        bigint train_id FK
+        string class_code
+        date journey_date
+        int seat_number
+    }
+```
+
+The booking stores the class code and fare at purchase time. The service looks up capacity using the train ID and class code.
 
 ### `users`
 - `id` (PK, BIGINT)
@@ -76,6 +144,7 @@ A modern, production-ready **Train Booking System** web application built with *
 - `seat_number` (INT)
 - `berth_type` (VARCHAR)
 - `fare` (DOUBLE)
+- `payment_id`, `order_id` (VARCHAR)
 - `status` (ENUM: `CONFIRMED`, `CANCELLED`)
 - `created_at` (DATETIME)
 
@@ -121,12 +190,14 @@ Default seed accounts pre-populated on backend startup:
 
 ### 1. Prerequisites
 - Java JDK 17 or Java 22
-- Node.js (v18+) & npm
-- MySQL Server 8.0 running on `localhost:3306` (or uses automatic H2 database fallback if MySQL is offline)
+- Node.js 22.12+ (22.x) & npm
+- MySQL Server 8.0 running on `localhost:3306`
 
 ### 2. Running Backend (Spring Boot)
 ```powershell
 cd backend
+$env:SPRING_DATASOURCE_USERNAME = "your_mysql_user"
+$env:SPRING_DATASOURCE_PASSWORD = "your_mysql_password"
 .\mvnw.cmd spring-boot:run
 ```
 The Spring Boot backend will run at: `http://localhost:8080`
@@ -140,6 +211,21 @@ npm run dev
 The Vite React app will run at: `http://localhost:5173`
 
 ---
+
+## Git workflow
+
+This example shows how to propose a change through a feature branch and pull request.
+
+```mermaid
+gitGraph
+    commit id: "Starting point"
+    branch feature
+    checkout feature
+    commit id: "Update booking logic"
+    commit id: "Add tests"
+    checkout main
+    merge feature id: "Merge reviewed PR"
+```
 
 ## 📄 License
 This project is licensed under the MIT License - feel free to use it for portfolio demonstrations.
